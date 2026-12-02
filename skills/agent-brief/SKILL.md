@@ -44,6 +44,7 @@ Paste this block, or tell the agent to load this playbook and follow the section
 - Test browsers run headless and muted, with no visible window on the owner's desktop.
 - Do not spawn agents of your own.
 - Commit after each working step and push the branch, so an interruption loses nothing.
+- Keep every commit subject line at most 100 characters (release-kit repos check every commit, and a long one can only be fixed by a force-push the guard blocks); check with `git log -1 --format=%s | wc -m` before pushing.
 - Never merge, deploy or publish; report and stop.
 - Run tests in the foreground; never end your turn to wait on a background job you started.
 - Before reporting, load the merge-and-cleanup playbook: stop servers and browsers you started, and say what you left running and why.

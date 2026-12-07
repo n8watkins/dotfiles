@@ -14,9 +14,9 @@
 - Deliver long reports, plans, status overviews and lists of decisions as a hosted HTML page (an Artifact) with a few lines plus the link in the terminal; keep quick updates and single questions in the terminal.
 - Next.js: dev servers and test stacks run on Turbopack. Never add `--webpack` to `next dev` and never cap the heap with `NODE_OPTIONS=--max-old-space-size`; if something seems to need webpack, find out why first.
 - Security alerts on a transitive dependency: never force a new major with `overrides`/`resolutions`; the fix comes from updating the direct dependency that pulls it in. If no parent accepts the fix yet, dismiss the alert as "tolerable_risk" with a comment naming the blocking parent, and leave it to Dependabot's version updates.
-- Never delete with `rm -rf` (or `rm`) anything you did not create in this task: move it with `trash PATH` instead (dotfiles `bin/trash`, kept 3 days in `~/.local/share/agent-trash/<date>/`, restore with `mv`; `node_modules` and build output inside a trashed folder are removed, so install again after a restore). This covers other agents' and earlier sessions' files, scratch folders you didn't make, worktrees, and anything in the owner's folders. Say what you trashed and where.
+- Never delete with `rm -rf` (or `rm`) anything you did not create in this task: move it with `trash PATH` instead (dotfiles `bin/trash`, kept 3 days in `~/.local/share/agent-trash/<date>/`, restore with `mv -n <full trash path> <destination>` as a command of its own; `node_modules` and build output inside a trashed folder are removed, so install again after a restore). This covers other agents' and earlier sessions' files, scratch folders you didn't make, worktrees, and anything in the owner's folders. Say what you trashed and where.
 - Put every git worktree you create in `~/worktrees/<repo>-<branch>`, never inside `~/projects` or next to the repo: `~/projects` holds only projects. (`~/n8builds` keeps its own `~/n8builds/worktrees`.)
-- Scratch on the Windows drive (the target folder of a Windows build started from WSL, screenshots, test copies) goes in `/mnt/c/Users/natha/AppData/Local/agent-scratch/<project>-<purpose>/` and nowhere else on C:. Only rebuildable output belongs there. When your task is done, delete the folders you made with `rm -rf <full literal path>`; the guard allows that inside this folder only.
+- Scratch on the Windows drive (the target folder of a Windows build started from WSL, screenshots, test copies) goes in `/mnt/c/Users/natha/AppData/Local/agent-scratch/<project>-<purpose>/` and nowhere else on C:. Only rebuildable output belongs there. When your task is done, delete the folders you made yourself with `rm -rf <full literal path>`, as a command of its own with nothing chained before or after it; the guard allows that inside this folder only, and never with a variable, a glob or `..` in the path.
 - To wait for a background job, use its completion notification, its exit code or a sentinel file. Never wait or kill with `pgrep -f`/`pkill -f` on a pattern that appears in your own command line: it matches itself.
 - WSL username is `natkins`, Windows username is `natha`
 - Windows C: drive is accessible from WSL at `/mnt/c/`
@@ -28,7 +28,7 @@
   Using a secret this way in the owner's own projects and accounts needs no question: run the command yourself, and if a prompt appears, that prompt is the approval.
   Code that needs a secret goes in a script file inside the project (`pass-env run -- node scripts/x.mjs`), never `-e`, `-c` or `sh -c`.
   Create keys we control with `pass-env generate <entry>`; pipe a key a CLI can mint straight into `pass-env set <entry>`, never run that CLI bare.
-  Hand the owner a `!` command only for `pass-env set <entry>` of a key a dashboard issues, and `pass-env unlock` when you see LOCKED.
+  Hand the owner a `!` command only for `pass-env set <entry>` of a key a dashboard issues, and `pass-env unlock` when you see LOCKED; never hand him a secret command that was blocked for you, write the script file instead.
 - When dcg, a hook or a permission rule blocks or denies a command, decide whether the block is about the effect or only the method.
   - Effect (a real block): the command deletes data, publishes or releases, reveals a secret or sends it outside the owner's own accounts, changes permissions or access, or touches the secrets store, backups or Windows Hello.
     Stop and report it (to the owner, or to the agent that started you): the command, the message, and what you were trying to do.
@@ -42,12 +42,17 @@
   - Never use a different method to get an effect that was blocked, and never run `agent-lock approve` or `dcg allow-once`.
     When unsure which kind a block is, treat it as a real block.
     In auto mode a classifier block is a real block: report it, do not rephrase the command.
+  - Before handing the owner a command to type, check that he has to: dry-run the plain form (`printf '%s' '<command>' | dcg test --stdin`, which runs nothing), and remember that an `ask` rule only prompts him when you run the command yourself.
   - Shell habits the guard blocks, and what to do instead:
     - Scripts: write them with Write to a scratchpad file and run `python3 -I <file>`; never pipe a heredoc into an interpreter or shell.
     - Paths: write scratch paths out in full; never build one in a shell variable and redirect into it.
     - Source edits: use Edit, never `sed -i` or `python3 -c`.
     - Waiting: a background run and its notification, or a monitor with an until-loop; never `sleep N` and then read output.
     - Restoring a file from git (`git checkout -- <file>`, `git restore`): ask the owner, or redo the change with Edit.
+- Repositories are in two tiers, and a repo says which in one line of its own AGENTS.md or CLAUDE.md (`Tier: production`); no line means Personal.
+  Personal: commit, push a branch, open the pull request, and squash-merge it once required checks pass.
+  Production (real users, clients or money): the same up to the pull request, then stop; merging, deploying to the live site, changing a live database, DNS or email, and messaging real people each wait for the owner's own message asking for that action.
+  The Production list in `autoMode` in `~/.claude/settings.json` is the authority, and delete, secret and release rules are the same in both tiers.
 - Cloudflare (connector or `wrangler`): anything that deletes or cannot be undone (a Worker, a Durable Object class or its data, a KV namespace, an R2 bucket or objects, a D1 database or table, a DNS record, an Access policy, an email route) needs the owner's word for that specific thing.
   Export stored data first where an export exists.
   The guard asks before these: a subagent's prompt goes to the owner's main session and waits for his answer, and a headless run (`-p`, no one to answer) gets a refusal to report, not to work around. (Playbook: `cloudflare-access`.)

@@ -169,6 +169,8 @@ It covers what makes an agent run or trust something: Claude Code and Codex hook
   Skills and the other settings keys keep the `main` auto-approval: skills change often, and approving each edit was more than I wanted.
 - The snapshot keeps the safety-critical list as last approved, and checks use it together with the script's own list: a changed list shows as `agent-lock:safety-list` with what was added or removed, and an entry taken out of the script still counts until the owner approves.
 - During a Claude Code session, the `ConfigChange` hook keeps an unapproved new hook, env var, plugin or skill from taking effect until the next session, where it is reported. Claude Code shows no message for that, so the next session start is where you hear about it. Permission changes go through, since I make those from the prompt.
+- The skills the Claude app ships and refreshes by itself (`~/.claude/skills/synced`) are the one exception to "reported until approved": a change there is accepted and written to `~/.local/state/agent-lock/synced.log`, because I cannot review a vendor update and was approving every one.
+  The cost is that a file an agent writes into that folder is accepted the same way.
 - After a change you meant to make outside a PR, approve the current state: `! agent-lock approve` (in a repo, this also approves that repo's agent config).
 - `agent-lock check` lists what is not approved yet.
 

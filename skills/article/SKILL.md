@@ -46,13 +46,17 @@ A visual that needs something the fields cannot do is a site feature: one pull r
    - Check the lists show it: `/`, `/blog`, `/blog/rss.xml`, `/sitemap.xml`.
      If not, send the signed refresh from `docs/SANITY.md` ("When a publish does not show") and look in the Worker's logs for a delivery from Sanity: the webhook is what should have done it.
    - Run `npm run check:post -- <slug>` in the site repo and read the whole result.
-   - Ask him to open it on his iPhone: real Safari cannot be tested from the PC (see below).
+   - Run the same check on a Mac: `gh workflow run safari-check.yml -f slug=<slug>` in the site repo, then read its result.
+     There a video that does not play in Safari's engine is a failure, not a warning.
 
 ## What cannot be verified from the PC
 
-- **Real Safari.**
-  The test Safari engine on Linux (Playwright WebKit) catches layout and script differences, but its video decoder is not the iPhone's: it fails on MP4s that play on a real phone.
-  A video check that fails only there is "unverified", not "broken" and not "fine"; say so and ask for a look on the phone.
+- **Video in Safari.**
+  The test Safari engine on Linux (Playwright WebKit) catches layout and script differences, but its video decoder is not Apple's: it fails on MP4s that play in real Safari.
+  A video check that fails only there is "unverified", not "broken" and not "fine"; the Mac run gives the real answer.
+- **A real iPhone.**
+  The Mac run is desktop WebKit with Apple's video player: the same engine as the phone, not the phone.
+  Do not ask the owner to check on his phone what the Mac run already answers.
 - **His draft preview.**
   Agents cannot open the Studio preview; state what was loaded and verified by query, and what only he can see.
 

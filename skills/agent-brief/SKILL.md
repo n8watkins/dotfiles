@@ -49,6 +49,12 @@ Paste this block, or tell the agent to load this playbook and follow the section
 - Run tests in the foreground; never end your turn to wait on a background job you started.
 - Before reporting, load the merge-and-cleanup playbook: stop servers and browsers you started, and say what you left running and why.
 - When the command guard blocks a delete, a publish or anything touching secrets or permissions, stop and report it; do not retry another way.
+- Shell habits the guard blocks (most blocked calls are one of these):
+  - Scripts go in a scratchpad file, written with Write and run with `python3 -I <file>` or `node <file>`; never a heredoc or `-c`/`-e` into an interpreter.
+  - Never `sleep N` and then check; wait on the job's own notification, or a Monitor with an until-loop.
+  - Write every path out in full; no path built in a shell variable for a redirect, a loop or a delete.
+  - Code that needs a secret goes in a script file in the project (`pass-env run -- node scripts/x.mjs`); never pass a blocked secret command to the owner.
+  - Delete an agent-scratch folder you made as a bare `rm -rf <full path>` call, nothing chained.
 - Never give the owner a local address; they review on a phone, through the live site or a hosted page.
 ```
 

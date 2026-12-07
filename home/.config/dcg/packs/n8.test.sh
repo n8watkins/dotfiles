@@ -117,6 +117,23 @@ expect deny  'rm -rf /mnt/c/Users/natha/AppData/Local/Programs/Pulse'
 expect deny  'rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse-main /mnt/c/Users/natha/Downloads'
 expect deny  'rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch-other/x'
 expect deny  'rm -rf "/mnt/c/Users/natha/AppData/Local/agent-scratch/$d"'
+# The same delete inside a longer command (config.toml exemption, 2026-12-07).
+expect allow 'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse-main'
+expect allow 'rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse-main; ls /mnt/c/Users/natha/AppData/Local/agent-scratch'
+expect allow 'rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse-main/target && echo done'
+expect allow 'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/a /mnt/c/Users/natha/AppData/Local/agent-scratch/b'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/../Programs'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse/../../Programs'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/.hidden'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/*'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse/*'
+expect deny  'cd /tmp && rm -rf "/mnt/c/Users/natha/AppData/Local/agent-scratch/$d"'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch/pulse-main /mnt/c/Users/natha/Downloads'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch-other/x'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/Documents'
+expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/Programs/Pulse'
 
 # False alarms from 2026-11-10, now passing (owner, 2026-11-10).
 # 1. Heredoc text naming Windows launchers, written to a file or held in a

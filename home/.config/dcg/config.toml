@@ -12,6 +12,10 @@ check_updates = false
 # Block, rather than allow, when the hook payload cannot be read.
 fail_closed = true
 unverified_decision = "deny"
+# Time dcg gets to judge one command. At the default of 1000 ms a busy PC
+# (builds and tests running) ran out 75 times in 30 days, and each one was a
+# harmless command refused unjudged. Running out still denies (owner, 2026-12-07).
+hook_timeout_ms = 5000
 
 [packs]
 enabled = [
@@ -129,6 +133,17 @@ exempt_target_globs = [
   "./coverage",
   "./playwright-report",
   "./test-results",
+]
+
+# Agent scratch on the Windows drive, inside a longer command too. The
+# allowlist lets the bare `rm -rf <path>` through; agents chain it with a `cd`
+# or a listing, hit this rule and leave the folder behind (121 GB by
+# 2026-12-07). Only folders strictly inside agent-scratch match; the folder
+# itself, `..`, globs and variables still block (owner, 2026-12-07).
+[rules."core.filesystem:rm-rf-root-home"]
+exempt_target_globs = [
+  "/mnt/c/Users/natha/AppData/Local/agent-scratch/[A-Za-z0-9_-]*",
+  "/mnt/c/Users/natha/AppData/Local/agent-scratch/[A-Za-z0-9_-]*/**",
 ]
 
 # Not changed, because dcg cannot express them safely (2026-11-10):

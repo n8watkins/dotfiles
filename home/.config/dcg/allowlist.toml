@@ -24,6 +24,34 @@ reason = "Agent scratch on C: holds only rebuildable build output and screenshot
 risk_acknowledged = true
 added_at = "2026-11-27T00:00:00Z"
 
+# Three small cleanups the owner kept typing by hand (audit, 2026-12-07).
+# 1. Dropping one stash: git keeps the commit until gc, so `git fsck` finds it
+#    again. `git stash clear` stays blocked, and so does anything chained to
+#    the drop that has a rule of its own.
+[[allow]]
+rule = "core.git:stash-drop"
+reason = "Dropping one stash is recoverable with git fsck (owner, 2026-12-07)"
+added_at = "2026-12-07T00:00:00Z"
+
+# 2. Removing the node_modules link an agent made inside its own worktree,
+#    which `trash` needs gone first. Only that name, only under the two
+#    worktree folders, only as the whole command; `unlink` cannot remove a
+#    real folder, and a segment cannot start with a dot, so `..` stays blocked.
+[[allow]]
+pattern = '^unlink\s+(?:/home/natkins|~)/(?:n8builds/)?worktrees/[A-Za-z0-9_-][A-Za-z0-9._-]*/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*node_modules$'
+reason = "A node_modules link inside an agent worktree is rebuilt on demand"
+risk_acknowledged = true
+added_at = "2026-12-07T00:00:00Z"
+
+# 3. Putting a file back from the agent trash. `-n` is required, so a restore
+#    never overwrites what is there now. Literal paths only, as the whole
+#    command; no segment starts with a dot, so `..` and dotfiles stay blocked.
+[[allow]]
+pattern = '^mv\s+-n\s+(?:/home/natkins|~)/\.local/share/agent-trash/\d{4}-\d{2}-\d{2}(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)+\s+(?:(?:/home/natkins|~)/)?[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?$'
+reason = "Restoring from the agent trash with mv -n cannot overwrite anything"
+risk_acknowledged = true
+added_at = "2026-12-07T00:00:00Z"
+
 # git mv of a loop variable to a literal destination: git only moves tracked
 # files inside the repo and refuses to overwrite without -f, so a rename is
 # undone with git. dcg's mv-dynamic-path rule cannot tell git mv from mv.

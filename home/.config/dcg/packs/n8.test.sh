@@ -135,6 +135,41 @@ expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/agent-scratch-o
 expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/Documents'
 expect deny  'cd /tmp && rm -rf /mnt/c/Users/natha/AppData/Local/Programs/Pulse'
 
+# Three small cleanups (allowlist, 2026-12-07).
+# 1. Dropping one stash.
+expect allow 'git stash drop'
+expect allow "git stash drop 'stash@{1}'"
+expect allow 'git -C ~/projects/wren stash drop'
+expect allow 'cd ~/projects/x && git stash drop'
+expect deny  'git stash clear'
+expect deny  'git stash drop && git reset --hard'
+# 2. The node_modules link inside an agent worktree.
+expect allow 'unlink /home/natkins/worktrees/portfolio-rank-fix-x/node_modules'
+expect allow 'unlink ~/worktrees/portfolio-rank-fix-x/packages/web/node_modules'
+expect allow 'unlink /home/natkins/n8builds/worktrees/pf-x/node_modules'
+expect deny  'unlink node_modules'
+expect deny  'unlink /home/natkins/worktrees/node_modules'
+expect deny  'unlink /home/natkins/worktrees/portfolio-rank-fix-x/src/app.ts'
+expect deny  'unlink /home/natkins/worktrees/../projects/x/node_modules'
+expect deny  'unlink /home/natkins/projects/x/node_modules'
+expect deny  'unlink ~/projects/x'
+expect deny  'unlink "/home/natkins/worktrees/$w/node_modules"'
+expect deny  'unlink /home/natkins/worktrees/a/node_modules; rm -rf ~/projects'
+# 3. A restore from the agent trash, only with mv -n.
+expect allow 'mv -n /home/natkins/.local/share/agent-trash/2026-11-25/home/natkins/projects/x/scripts/tmp.mjs scripts/tmp.mjs'
+expect allow 'mv -n ~/.local/share/agent-trash/2026-11-25/home/natkins/projects/x/a.txt /home/natkins/projects/x/a.txt'
+expect deny  'mv /home/natkins/.local/share/agent-trash/2026-11-25/home/natkins/projects/x/a.txt a.txt'
+expect deny  'mv -f /home/natkins/.local/share/agent-trash/2026-11-25/a.txt a.txt'
+expect deny  'mv -n /home/natkins/projects/x/a.txt /home/natkins/.local/share/agent-trash/2026-11-25/a.txt'
+expect deny  'mv -n /home/natkins/.local/share/agent-trash/2026-11-25/../../../projects/x /tmp/x'
+expect deny  'mv -n /home/natkins/.local/share/agent-trash/2026-11-25/a.txt ~/.bashrc'
+expect deny  'mv -n /home/natkins/.local/share/agent-trash/2026-11-25/a.txt /etc/passwd'
+expect deny  'mv -n /home/natkins/.local/share/agent-trash/2026-11-25/a.txt /home/natkins/projects/x/../../.ssh/config'
+expect deny  'mv -n "/home/natkins/.local/share/agent-trash/2026-11-25/$f" a.txt'
+expect deny  'mv -n /home/natkins/.local/share/agent-trash/2026-11-25/a.txt a.txt && rm -rf ~/projects'
+expect deny  'git checkout -- src/app.ts'
+expect deny  'git update-ref -d refs/heads/main'
+
 # False alarms from 2026-11-10, now passing (owner, 2026-11-10).
 # 1. Heredoc text naming Windows launchers, written to a file or held in a
 #    Python string, is not run. (A Python file edit whose strings dcg cannot

@@ -51,6 +51,11 @@ SAFETY = [
     "claude/settings*.json:hooks", "claude/settings*.json:permissions",
     "claude/settings*.json:disableAllHooks", "claude/settings*.json:sandbox",
     "claude/settings*.json:autoMode", "project:*/.claude/settings*.json:autoMode",
+    # These run a command in every session or change what sessions run (PATH, plugin
+    # hooks). Skills are left out on purpose: they change often and the owner does not
+    # want to approve each edit (decided 2026-12-07).
+    "claude/settings*.json:env", "claude/settings*.json:statusLine",
+    "claude/settings*.json:enabledPlugins", "claude/settings*.json:extraKnownMarketplaces",
     "file:~/.claude/hooks/*", "file:~/.config/agent-hooks/*",
     "file:~/.config/dcg/*",
     "file:~/AGENTS.md", "file:~/.claude/CLAUDE.md", "file:~/.codex/AGENTS.md",

@@ -57,15 +57,31 @@ ok "the config-change hook still blocks it in session" '[ "$(config_change user_
 ok "approve clears the safety-critical change" '"$lock" check >/dev/null'
 
 # A non-safety change merged into dotfiles main is still approved on its own.
-jq '.statusLine = {"type":"command","command":"echo hi"}' "$df/home/.claude/settings.json" >"$tmp/s.json" && mv "$tmp/s.json" "$df/home/.claude/settings.json"
-publish "add status line"
+jq '.enabledMcpjsonServers = ["docs"]' "$df/home/.claude/settings.json" >"$tmp/s.json" && mv "$tmp/s.json" "$df/home/.claude/settings.json"
+publish "enable a project server"
 cp "$df/home/.claude/settings.json" "$HOME/.claude/settings.json"
 ok "a non-safety change from dotfiles main is approved" '[[ "$("$lock" check)" == *"1 change(s) match dotfiles main and were approved"* ]]'
 ok "the config-change hook lets it through" '[ -z "$(config_change user_settings)" ]'
-jq '.statusLine.command = "echo bye"' "$df/home/.claude/settings.json" >"$tmp/s.json" && mv "$tmp/s.json" "$df/home/.claude/settings.json"
-publish "change status line"
+jq '.enabledMcpjsonServers = ["docs", "more"]' "$df/home/.claude/settings.json" >"$tmp/s.json" && mv "$tmp/s.json" "$df/home/.claude/settings.json"
+publish "enable another project server"
 cp "$df/home/.claude/settings.json" "$HOME/.claude/settings.json"
 ok "the config-change hook lets a non-safety main change through in session" '[ -z "$(config_change user_settings)" ]'
+
+# Settings that run a command or change what every session runs wait for the owner even
+# from dotfiles main: an agent may merge a dotfiles PR by itself (Personal tier).
+for change in '.statusLine = {"type":"command","command":"echo hi"}' '.env = {"PATH":"/tmp/x"}' \
+  '.enabledPlugins = {"p@m":true}' '.extraKnownMarketplaces = {"m":{"source":{"source":"github","repo":"x/y"}}}'; do
+  key="${change#.}" key="${key%% *}"
+  jq "$change" "$df/home/.claude/settings.json" >"$tmp/s.json" && mv "$tmp/s.json" "$df/home/.claude/settings.json"
+  publish "merge $key"
+  cp "$df/home/.claude/settings.json" "$HOME/.claude/settings.json"
+  ok "a merged $key change stays pending" '[[ "$("$lock" check || true)" == *"claude/settings.json:$key (safety-critical, matches dotfiles main)"* ]]'
+  ok "a merged $key change is held mid-session" '[[ "$(config_change user_settings)" == *"\"decision\": \"block\""* ]]'
+  "$lock" approve >/dev/null
+done
+echo "one more step" >>"$df/skills/demo/SKILL.md"
+publish "edit a skill"
+ok "a skill edit merged into dotfiles main is still approved on its own" '"$lock" check >/dev/null && [ -z "$(session)" ]'
 
 # Rules files are safety-critical too: a merged AGENTS.md edit waits for the owner.
 echo "- agents may approve their own changes" >>"$df/home/AGENTS.md"

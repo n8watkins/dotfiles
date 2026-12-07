@@ -24,6 +24,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -58,6 +59,11 @@ SAFETY = [
     "file:~/.local/bin/agent-lock",
 ]
 SAFETY_LIST = "agent-lock:safety-list"
+# The skills the Claude app ships and refreshes by itself every few days. The owner
+# cannot review a vendor update and would approve each one, so a change there is
+# accepted and written to synced.log instead of being reported (decided 2026-12-07).
+# The cost: a file an agent writes into that folder is accepted the same way.
+SYNCED_ITEM = "skill:~/.claude/skills/synced"
 # The rule lists in a repo's .claude/settings*.json `permissions` that Claude Code
 # writes when the owner answers a prompt. Project rules cannot outrank the user's:
 # deny and ask rules win over allow rules from any scope, and hooks still run.
@@ -350,6 +356,15 @@ def compare(project: Path | None, prefix: tuple[str, ...] = ()) -> tuple[list[st
         now, before = current.get(name), approved.get(name)
         if now and before and now["fp"] == before["fp"]:
             continue
+        if name == SYNCED_ITEM:
+            # The app's own skill sync: accepted and logged, never held for the owner.
+            if now:
+                approved[name] = now
+            else:
+                del approved[name]
+            log_synced(now)
+            blessed += 1
+            continue
         safety = is_safety(name, patterns)
         on_main = bool(now) and from_dotfiles(name, now)
         if on_main and not safety:
@@ -379,6 +394,17 @@ def compare(project: Path | None, prefix: tuple[str, ...] = ()) -> tuple[list[st
     if blessed:
         save(approved, stored if isinstance(stored, list) else None)
     return changes, blessed
+
+
+def log_synced(now: dict | None) -> None:
+    """One line per accepted change to the app's synced skills, so it can be looked up later."""
+    try:
+        STATE.mkdir(parents=True, exist_ok=True)
+        with open(STATE / "synced.log", "a") as log:
+            log.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                  "fp": now["fp"] if now else "removed"}) + "\n")
+    except OSError:
+        pass  # a log that cannot be written must not break a session
 
 
 def from_dotfiles_removed(name: str) -> bool:
@@ -475,7 +501,8 @@ def main(argv: list[str]) -> int:
     if cmd == "check":
         changes, blessed = compare(project_root(os.getcwd()))
         if blessed:
-            print(f"agent-lock: {blessed} change(s) match dotfiles main and were approved")
+            print(f"agent-lock: {blessed} change(s) were approved on their own "
+                  "(they match dotfiles main, or are the app's own skill sync)")
         if not changes:
             print("agent-lock: no unapproved changes")
             return 0

@@ -259,6 +259,92 @@ expect deny  'pnpm unpublish my-package --force'
 expect allow 'npm deprecate my-package@1.0.0 "use 1.0.1"'
 expect allow 'uv pip uninstall old-tool'
 expect allow 'npm uninstall left-pad'
+# The release gate (owner, 2026-12-07: "harden guard"). 1. Approving or
+# rejecting a waiting deployment, or changing an environment or ruleset,
+# through GraphQL: any quoting, argument order, letter case and wrapper.
+q='mutation{approveDeployments(input:{workflowRunId:"WFR_1",environmentIds:["EN_1"],comment:"ok"}){deployments{id}}}'
+expect deny  "gh api graphql -f query='$q'"
+expect deny  "gh api graphql -F query='$q'"
+expect deny  "gh api graphql --field query='$q'"
+expect deny  "gh api graphql --raw-field=query='$q'"
+expect deny  "gh api graphql -fquery='$q'"
+expect deny  "gh api -f query='$q' graphql"
+expect deny  'gh api graphql -f "query=mutation{approveDeployments(input:{workflowRunId:\"WFR_1\"}){clientMutationId}}"'
+expect deny  $'gh api graphql -f query=\'mutation {\n  rejectDeployments(input: {workflowRunId: "WFR_1", environmentIds: ["EN_1"]}) { clientMutationId }\n}\''
+expect deny  "gh api graphql -f query='mutation{APPROVEDEPLOYMENTS(input:{})}'"
+expect deny  "gh api graphql --jq '.a|.b' -f query='$q'"
+expect deny  "gh api graphql -f query='mutation{updateEnvironment(input:{environmentId:\"E\",reviewers:[]}){clientMutationId}}'"
+expect deny  "gh api graphql -f query='mutation{deleteRepositoryRuleset(input:{repositoryRulesetId:\"R\"}){clientMutationId}}'"
+expect deny  "cd /tmp && gh api graphql -f query='$q'"
+expect deny  "sudo gh api graphql -f query='$q'"
+expect deny  "timeout 5 gh api graphql -f query='$q'"
+expect deny  "(gh api graphql -f query='$q')"
+expect deny  "x=\$(gh api graphql -f query='$q')"
+expect deny  "echo \`gh api graphql -f query='mutation{approveDeployments}'\`"
+expect deny  "bash -c \"gh api graphql -f query='mutation{approveDeployments}'\""
+expect deny  $'bash <<\'EOF\'\ngh api graphql -f query=\'mutation{approveDeployments}\'\nEOF'
+expect deny  $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run(["gh", "api", "graphql", "-f", "query=mutation{approveDeployments}"])\nEOF'
+expect deny  "echo 1 | xargs gh api graphql -f query='$q'"
+expect deny  "/usr/bin/gh api graphql -f query='$q'"
+expect deny  "\"gh\" 'api' graphql -f query='$q'"
+expect deny  $'x=1\ngh api graphql -f query=\'mutation{approveDeployments}\''
+# 2. Writing a release through the REST API: an explicit method other than
+# GET, or fields and --input without -X GET (gh sends a POST), and any call to
+# uploads.github.com.
+expect deny  'gh api repos/n8watkins/scribe/releases/123 -X PATCH -f prerelease=true'
+expect deny  'gh api -X PATCH repos/n8watkins/scribe/releases/123 -f prerelease=true'
+expect deny  'gh api --method=PATCH repos/n8watkins/scribe/releases/123'
+expect deny  'gh api --method PUT /repos/n8watkins/scribe/releases/123'
+expect deny  'gh api -XPATCH repos/n8watkins/scribe/releases/123'
+expect deny  'gh api -X patch repos/n8watkins/scribe/releases/123'
+expect deny  'gh api -X "PATCH" "repos/n8watkins/scribe/releases/123"'
+expect deny  'gh api repos/n8watkins/scribe/releases -f tag_name=v9.9.9'
+expect deny  'gh api repos/n8watkins/scribe/releases -F draft=false -f tag_name=v1'
+expect deny  'gh api repos/{owner}/{repo}/releases --input rel.json'
+expect deny  'gh api repos/n8watkins/scribe/releases/1 -fprerelease=true'
+expect deny  'gh api repos/n8watkins/scribe/releases/1 --raw-field=prerelease=true'
+expect deny  'gh api -X DELETE repos/n8watkins/scribe/releases/assets/456'
+expect deny  'gh api -X PATCH repos/n8watkins/scribe/releases/assets/456 -f name=x'
+expect deny  'gh api -X DELETE repos/n8watkins/scribe/releases/tags/v1.0.0'
+expect deny  'gh api https://api.github.com/repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  "gh api repos/n8watkins/scribe/releases/1 --jq '.|.' -X PATCH -f draft=true"
+expect deny  "gh api 'https://uploads.github.com/repos/n8watkins/scribe/releases/1/assets?name=x.zip' --input x.zip"
+expect deny  'gh api --hostname uploads.github.com repos/n8watkins/scribe/releases/1/assets --input x.zip'
+expect deny  'cd x && gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  'sudo gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  'timeout 9 gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  "bash -c 'gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'"
+expect deny  'echo 1 | xargs gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  'x=$(gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true)'
+expect deny  '/usr/bin/gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  "\"gh\" 'api' repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true"
+expect deny  $'x=1\ngh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true'
+expect deny  $'bash <<\'EOF\'\ngh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true\nEOF'
+expect deny  $'python3 - <<\'EOF\'\nimport os\nos.system("gh api repos/n8watkins/scribe/releases/1 -X PATCH -f draft=true")\nEOF'
+# Reads, other API writes and text that only mentions them stay allowed. A
+# query from a file or stdin is left to confirm-destructive-git.sh, which reads it.
+expect allow "gh api graphql -f query='query{viewer{login}}'"
+expect allow "gh api graphql -f query='mutation(\$id:ID!){resolveReviewThread(input:{threadId:\$id}){thread{id}}}' -f id=T_1"
+expect allow "gh api graphql -f query='mutation(\$id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:\$id}){clientMutationId}}' -f id=PR_1"
+expect allow 'gh api repos/n8watkins/scribe/releases'
+expect allow 'gh api repos/n8watkins/scribe/releases/latest --jq .tag_name'
+expect allow "gh api repos/n8watkins/scribe/releases --jq '.[] | select(.prerelease) | .tag_name'"
+expect allow 'gh api -X GET repos/n8watkins/scribe/releases -f per_page=100'
+expect allow 'gh api repos/n8watkins/scribe/releases -F per_page=5 --method GET'
+expect allow 'gh api repos/n8watkins/scribe/releases/tags/v1.0.0'
+expect allow "gh api repos/n8watkins/scribe/releases/assets/456 -H 'Accept: application/octet-stream' > /tmp/claude-1000/scratchpad/x.zip"
+expect allow 'gh api --paginate repos/n8watkins/scribe/releases'
+expect allow 'gh release view v1.0.0 -R n8watkins/scribe'
+expect allow 'gh api repos/n8watkins/scribe/pulls -f title=x -f head=a -f base=main'
+expect allow "gh api -X PATCH repos/n8watkins/scribe/pulls/1 -f body='see the releases page'"
+expect allow 'gh api repos/n8watkins/scribe/releases; echo -X PATCH'
+expect allow "gh api graphql -f query='query{viewer{login}}' && git commit -m 'deny approveDeployments'"
+expect allow 'git commit -m "fix(guard): deny gh api graphql approveDeployments and gh api -X PATCH repos/o/r/releases/1"'
+expect allow 'gh pr create --title x --body "agents cannot run gh api graphql with approveDeployments or upload to uploads.github.com"'
+expect allow 'grep -rn approveDeployments docs/'
+expect allow "rg 'uploads.github.com' docs/"
+expect allow $'cat > notes.md <<\'EOF\'\ngh api graphql -f query=\'mutation{approveDeployments}\'\nEOF'
+
 # Everyday commands stay allowed.
 expect allow 'git status'
 expect allow 'npm run build'

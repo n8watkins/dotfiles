@@ -9,6 +9,11 @@
 #   Those forms are listed where a fixed prefix still catches the common case.
 # - File reads (cat ~/.config/hushkey/...) are not command prefixes; command rules
 #   cannot block them. Codex's sandbox deny paths would (owner follow-up).
+# - The release gate through `gh api` (GraphQL approveDeployments and friends,
+#   writes to /releases, uploads.github.com) and the Tauri keys in ~/.tauri
+#   depend on argument text and file paths, which a prefix cannot see. dcg
+#   (packs/n8.yaml) and confirm-destructive-git.sh, through the Codex adapter,
+#   deny those for Codex.
 # - `bash -lc "<script>"` is split into commands only for plain chains of words;
 #   scripts with redirects, substitutions or variables are matched as one command.
 # Tests: home/.codex/rules/guardrails.test.sh (codex execpolicy check).

@@ -1,13 +1,14 @@
 # dcg rule pack for this setup: the databases and hosts my projects use
 # (Turso/libSQL, Cloudflare D1, Drizzle, Prisma, Vercel) where dcg's own packs
-# have no rules, plus a block on an agent lifting dcg's blocks itself.
+# have no rules, the GitHub API forms of a release and its approval, plus a
+# block on an agent lifting dcg's blocks itself.
 # Every rule is critical, so it always denies (also in bypass mode) and only a
 # per-rule override in config.toml can relax it.
 # Tests: home/.config/dcg/packs/n8.test.sh
 schema_version: 1
 id: n8.stack
 name: n8 stack (Turso, D1, Drizzle, Prisma, Vercel)
-version: 1.1.0
+version: 1.2.0
 description: Deletes and resets for the databases and hosts used in n8watkins projects.
 
 keywords:
@@ -19,6 +20,7 @@ keywords:
   - dcg
   - agent-lock
   - unpublish
+  - gh
 
 denial_banner: Blocked - this needs the owner's OK
 denial_trailer: >-
@@ -98,6 +100,40 @@ destructive_patterns:
     severity: critical
     description: Unpublishing removes a released package version for everyone who depends on it
     explanation: Deprecate the version instead (npm deprecate), or ask the owner.
+
+  # GitHub release gate (owner, 2026-12-07: "harden guard"). Scribe and
+  # Traybay sign a stable release or beta only after the owner approves the
+  # `release` environment, and agents hold his gh token, which could approve
+  # that pause or rewrite a published release itself. settings.json denies the
+  # REST forms for pending_deployments, environments and rulesets and
+  # `gh release create/edit/delete/upload`; these close the GraphQL and REST
+  # release forms. dcg checks each part of a command on its own (it splits on
+  # ; && || | and newlines and takes apart sudo, bash -c, $( ), xargs and
+  # interpreter calls), so (?s:.) below stays inside one part, including a
+  # quoted query that spans lines or holds a | (a --jq filter).
+  # Speed: \b and a pattern-wide (?i) made every dcg call about 35 ms slower
+  # (Unicode tables compiled at start-up); explicit ASCII classes and scoped
+  # (?i:...) keep the added cost near 7 ms.
+  # Text that only mentions them (commit messages, PR bodies, grep) passes.
+  # A query read from a file or stdin (-F query=@q.graphql, --input -) is not
+  # visible here; confirm-destructive-git.sh reads it and asks.
+  - name: gh-graphql-release-gate
+    pattern: '(?:^|[^A-Za-z0-9_.-])gh[\x22\x27]?\s(?:(?s:.)*?\s)?[\x22\x27]?api[\x22\x27]?\s(?s:.)*?(?:^|[^A-Za-z0-9_])(?i:(?:approve|reject)deployments|(?:create|update|delete)(?:environment|repositoryruleset))(?:$|[^A-Za-z0-9_])'
+    severity: critical
+    description: Approving or rejecting a deployment, or changing an environment or ruleset, through the GitHub GraphQL API is the owner's call
+    explanation: Releases wait for the owner's own click on the release environment. Tell him which run is waiting and let him approve it on GitHub.
+  # A write to a release: an explicit method other than GET, or fields or
+  # --input without -X GET (gh then sends a POST). Reads stay allowed.
+  - name: gh-api-release-write
+    pattern: '(?:^|[^A-Za-z0-9_.-])gh[\x22\x27]?\s(?=(?:(?s:.)*?\s)?[\x22\x27]?api[\x22\x27]?\s)(?=(?s:.)*?[\s\x22\x27/](?i:repos)/[^/\s\x22\x27]+/[^/\s\x22\x27]+/(?i:releases)(?:[/?\s\x22\x27]|$))(?:(?=(?s:.)*?\s(?:-X\s*|--method[\s=]+)[\x22\x27]?(?!(?i:get)(?:$|[^A-Za-z]))[A-Za-z])|(?!(?s:.)*?\s(?:-X\s*|--method[\s=]+)[\x22\x27]?(?i:get)(?:$|[^A-Za-z]))(?=(?s:.)*?\s(?:-f|-F|--field|--raw-field|--input)(?:[\s=]|[^\s-])))'
+    severity: critical
+    description: Creating, editing or deleting a GitHub release or its assets through the API is the owner's call
+    explanation: Read releases with gh release view/list or a GET. Publishing, editing, promoting or deleting a release waits for the owner.
+  - name: gh-api-uploads-host
+    pattern: '(?:^|[^A-Za-z0-9_.-])gh[\x22\x27]?\s(?:(?s:.)*?\s)?[\x22\x27]?api[\x22\x27]?\s(?s:.)*?(?i:uploads\.github\.com)'
+    severity: critical
+    description: uploads.github.com only takes release asset uploads, which change a published release
+    explanation: Release assets come from the release workflow. Ask the owner.
 
   # dcg itself: only the owner lifts a block.
   # These two match only where a command starts: the start of a part of the

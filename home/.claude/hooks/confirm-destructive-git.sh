@@ -17,7 +17,12 @@
 # deploy or versions upload of a config with a new deleted_classes migration
 # (2026-11-16), and
 # releases (v* tags, gh release, publish, release scripts, gh api writes to
-# pending_deployments, environments and rulesets).
+# pending_deployments, environments, rulesets and releases, any gh api call to
+# uploads.github.com, and GraphQL approveDeployments, rejectDeployments and
+# environment or ruleset mutations, also in a query file or on stdin;
+# 2026-12-07), and the Tauri updater signing keys in ~/.tauri (any running
+# command, redirect or cd that names the folder or resolves into it, except
+# `pass-env set <entry> < ~/.tauri/<file>` as the whole command; 2026-12-07).
 # This hook only asks. Most of those are also denied for agents by the
 # permission rules in settings.json; the hook is the second layer that reads
 # commands the way bash does (bash -c, full paths, wrappers).
@@ -36,10 +41,11 @@
 # Tests: home/.claude/hooks/confirm-destructive-git.test.sh
 input=$(cat)
 exec python3 -I -c '
-import json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys
 
 data = json.loads(sys.argv[1] or "{}")
 cmd = (data.get("tool_input") or {}).get("command") or ""
+RAW_COMMAND = [cmd]  # the whole command as written, heredoc bodies included
 cwd = data.get("cwd") or os.getcwd()
 
 SHELLS = {"bash", "sh", "zsh", "dash"}
@@ -899,8 +905,112 @@ BACKUP_PATHS = re.compile(r"\.config/hushkey($|[/\x27\"])|\.config/systemd/user/
 FILE_FLAGS = {"-F", "--file", "--body-file", "-t", "--template"}
 SYSTEMCTL_READ_ONLY = {"status", "is-active", "is-enabled", "is-failed", "list-timers",
                        "list-units", "list-unit-files", "start"}
-RELEASE_ENDPOINT = re.compile(r"(^|/)(pending_deployments|environments|rulesets)($|[/?])")
+RELEASE_ENDPOINT = re.compile(r"(^|/)(pending_deployments|environments|rulesets|releases)($|[/?])")
 GH_API_FIELD_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
+# GraphQL mutations that pass the release gate: approving or rejecting a
+# deployment waiting on an environment, and changing environments or rulesets
+# (the GraphQL forms of the REST endpoints above). Other mutations (resolving a
+# review thread, auto-merge) stay silent, like other REST writes.
+GRAPHQL_GATE = re.compile(r"\b((approve|reject)deployments|(create|update|delete)(environment|repositoryruleset))\b", re.I)
+# The Tauri updater signing keys (*.key, *.password) in ~/.tauri, under WSL or
+# Windows. A word names the folder when a path segment is exactly .tauri (not
+# \.tauri, a grep pattern, nor src-tauri), or when it resolves into it
+# (a symlink, a glob, ..).
+TAURI_WORD = re.compile(r"(?<![A-Za-z0-9_.\\-])\.tauri(?![A-Za-z0-9_-])")
+TAURI_ROOT = os.path.realpath(os.path.join(os.path.expanduser("~"), ".tauri"))
+TAURI_REASON = "touches the Tauri updater signing keys in ~/.tauri"
+# The one way in: storing a key file with a redirect, as the whole command
+# (owner, 2026-12-07). pass-env set reads stdin and prints only the entry name.
+TAURI_TO_STORE = re.compile(r"[ \t]*(?:pass-env|hushkey)[ \t]+set[ \t]+([A-Za-z0-9_][A-Za-z0-9_./-]*)[ \t]*<[ \t]*"
+                            r"(?:~|\$HOME|\$\{HOME\}|" + re.escape(os.path.expanduser("~")) +
+                            r")/\.tauri/[A-Za-z0-9_][A-Za-z0-9_.-]*[ \t]*")
+TAURI_TO_STORE_OK = [False]
+
+def tauri_word(w, here):
+    """True if the word names ~/.tauri or something in it."""
+    if not w or len(w) > 4096:
+        return False
+    if TAURI_WORD.search(w):
+        return True
+    for part in [w] + ([w.split("=", 1)[1]] if "=" in w else []):
+        if not part or part.startswith("-") or "\n" in part:
+            continue
+        path = os.path.join(here or "/", os.path.expanduser(part))
+        try:
+            found = glob.glob(path)[:200] if re.search(r"[*?\[]", part) else [path]
+            if any(os.path.realpath(p) == TAURI_ROOT or os.path.realpath(p).startswith(TAURI_ROOT + os.sep)
+                   for p in found):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+def tauri_reason(argv, here):
+    prog = os.path.basename(argv[0])
+    if prog == "ls":
+        return None  # file names only, needed to store a key
+    args = argv[1:]
+    if text_command(argv):
+        args = [a for i, a in enumerate(argv[1:], 1)
+                if argv[i - 1] in FILE_FLAGS or (flag_name(a) in FILE_FLAGS and "=" in a)
+                or re.match(r"^-F.", a)]
+    if any(tauri_word(a, here) for a in args):
+        return TAURI_REASON
+    return None
+
+def gh_api_files(args):
+    """(files, stdin) a gh api call reads: --input <file>, -F name=@<file>; - is stdin."""
+    files, stdin = [], False
+    for i, a in enumerate(args):
+        f, value = flag_parts(args, i)
+        src = None
+        if f == "--input":
+            src = value
+        elif f in ("-F", "--field") and "=@" in value:
+            src = value.split("=@", 1)[1]
+        if src is None:
+            continue
+        if src == "-":
+            stdin = True
+        else:
+            files.append(src)
+    return files, stdin
+
+def read_text(path, here):
+    """The text of a file, with JSON escapes decoded, or None if it cannot be read."""
+    try:
+        with open(os.path.join(here or "/", os.path.expanduser(path)), encoding="utf-8", errors="replace") as fh:
+            text = fh.read(1 << 20)
+    except (OSError, ValueError):
+        return None
+    try:
+        text += "\n" + json.dumps(json.loads(text), ensure_ascii=False)
+    except (ValueError, RecursionError):
+        pass
+    return text
+
+def gh_graphql_reason(args, here):
+    """gh api: a release-gate mutation in its arguments, query file or stdin."""
+    gate = "approves or rejects a deployment, or changes an environment or ruleset, through the GitHub GraphQL API"
+    if any(GRAPHQL_GATE.search(a) for a in args):
+        return gate
+    graphql = any(re.search(r"(^|/)graphql/?$", a) for a in args if not a.startswith("-"))
+    files, stdin = gh_api_files(args)
+    for path in files:
+        if path in REDIRECT_TARGETS:
+            return gate if graphql else None  # written by this same command line
+        text = read_text(path, here)
+        if text is None:
+            if graphql:
+                return "sends a GraphQL query from a file the hook cannot read"
+        elif GRAPHQL_GATE.search(text):
+            return gate
+    if stdin:
+        if GRAPHQL_GATE.search(RAW_COMMAND[0]):
+            return gate
+        if graphql:
+            return "sends a GraphQL query from stdin, which the hook cannot read"
+    return None
 
 def text_command(argv):
     prog = os.path.basename(argv[0])
@@ -1140,11 +1250,14 @@ def check_known(raw, argv, here):
             if re.match(r"^-[a-z]*c[a-z]*$", a) and i + 1 < len(argv):
                 return scan(argv[i + 1], here)
         return None
-    reason = backup_path_reason(argv)
+    reason = backup_path_reason(argv) or tauri_reason(argv, here)
     if reason:
         return reason
     if prog == "restic":
         return "runs restic, which reads the backup keys"
+    if prog == "find" and any(re.search(r"\.taur|\*taur", a) for a in argv[1:]) \
+            and any(a in ("-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fls") for a in argv):
+        return "runs a command on files named like the Tauri signing key folder"
     if prog == "find" and any("hushkey" in a for a in argv) \
             and any(a in ("-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fls") for a in argv):
         return "runs a command on files named after Hushkey"
@@ -1204,9 +1317,15 @@ def check_known(raw, argv, here):
                 method = a.split("=", 1)[1]
         endpoints = [a for a in args if not a.startswith("-") and "/" in a]
         fields = any(flag_name(a) in GH_API_FIELD_FLAGS or re.match(r"^-[fF].", a) for a in args)
+        if any("uploads.github.com" in a.lower() for a in args):
+            return "uploads a release asset through the GitHub API"
+        reason = gh_graphql_reason(args, here)
+        if reason:
+            return reason
         if (method or ("POST" if fields else "GET")).upper() != "GET" \
                 and any(RELEASE_ENDPOINT.search(e) for e in endpoints):
-            return "approves a deployment or changes environments or rulesets through the GitHub API"
+            return ("approves a deployment or changes environments, rulesets or releases "
+                    "through the GitHub API")
         if method and method.upper() == "DELETE":
             if endpoints and all(re.search(r"(^|/)repos/[^/]+/[^/]+/git/refs/heads/", e) for e in endpoints):
                 return None
@@ -1219,6 +1338,8 @@ def scan(text, here):
     cmds = parse_commands(strip_heredocs(text))
     if any(BACKUP_PATHS.search(t) for t in REDIRECT_TARGETS):
         return "reads or writes the Hushkey backup files, unit or script through a redirect"
+    if not TAURI_TO_STORE_OK[0] and any(tauri_word(t, here) for t in REDIRECT_TARGETS):
+        return "reads or writes the Tauri updater signing keys in ~/.tauri through a redirect"
     # export NODE_OPTIONS=... or X=1 alone anywhere in the command line counts
     # for every command in it.
     for argv, _, _, _ in cmds:
@@ -1233,6 +1354,8 @@ def scan(text, here):
         if a and a[0] in ("cd", "pushd", "popd"):
             if len(a) > 1 and BACKUP_PATHS.search(a[1]):
                 return "enters the Hushkey backup folder"
+            if len(a) > 1 and tauri_word(a[1], here):
+                return "enters the Tauri signing key folder ~/.tauri"
             target = a[1] if len(a) == 2 else ("~" if len(a) == 1 else None)
             literal = target is not None and target != "-" and not target.startswith("-") \
                 and "$" not in target and "`" not in target
@@ -1285,12 +1408,18 @@ def fallback(text):
     if re.search(r"gh\s+release\s+(create|edit|delete|upload)|\bpublish\b|\brun\s+release\b|"
                  r"git\s+push\b.*--(follow-)?tags|git\s+tag\b.*\sv[0-9]|r2\s+(bucket|object)\s", text):
         return "may publish a release or change an R2 bucket"
+    if TAURI_WORD.search(text):
+        return TAURI_REASON
+    if re.search(r"gh\s+api\b", text) and (GRAPHQL_GATE.search(text) or "uploads.github.com" in text.lower()):
+        return "may approve a deployment or change a release through the GitHub API"
     if re.search(r"gh\s+api\b.*(-X\s*DELETE|--method[\s=]+DELETE)", text):
         return "sends a DELETE request to the GitHub API"
     if re.search(r"git\s+push\b.*(\s(-f|--force|--force-with-lease(=\S*)?)(\s|$)|\s\+\S+)", text):
         return "force-pushes to a remote branch"
     return None
 
+m = TAURI_TO_STORE.fullmatch(cmd)
+TAURI_TO_STORE_OK[0] = bool(m) and entry_ok(m.group(1))
 try:
     reason = scan(cmd, cwd)
 except ValueError:

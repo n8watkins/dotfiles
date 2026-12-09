@@ -48,6 +48,8 @@ jobs:
         run: bash bin/gpu-run.test.sh
       - name: AGENTS.md / CLAUDE.md normalizer
         run: bash home/.config/agent-hooks/normalize-agents-md.test.sh
+      - name: Permission sound hook
+        run: bash home/.config/agent-hooks/permission-sound.test.sh
       - name: Install Codex (for its rule matcher)
         run: npm install --global @openai/codex@0.163.0
       - name: Codex command rules

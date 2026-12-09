@@ -16,7 +16,7 @@ How my coding agents (Claude Code and Codex) are set up: the rules every session
 | `home/.codex/config.hooks.toml` | Codex registrations for dcg, the shared guard adapter, instruction normalization, the commit reminder and the startup config check. | A marked block inside `~/.codex/config.toml` |
 | `home/.codex/rules/guardrails.rules` | Codex command rules mirroring the Claude permission rules where a fixed command prefix can express them. Tests: `guardrails.test.sh`. | `~/.codex/rules/guardrails.rules` |
 | `home/.npmrc`, `home/.config/pnpm/config.yaml` | Install cooldown: npm and pnpm only pick package versions published at least 3 days ago. | A marked block inside `~/.npmrc` and `~/.config/pnpm/config.yaml` |
-| `home/.config/agent-hooks/` | Shared lifecycle hooks and the Codex adapter for the existing Git and Cloudflare guard scripts. | `~/.config/agent-hooks/` |
+| `home/.config/agent-hooks/` | Shared lifecycle hooks and the Codex adapter for the existing Git and Cloudflare guard scripts. `permission-sound.sh` plays one short Windows sound when Claude Code waits for my answer (a permission prompt or a question), with no window and no focus change; `AGENT_PERMISSION_SOUND=off` silences it. Tests: `permission-sound.test.sh`. | `~/.config/agent-hooks/` |
 
 ## Playbooks use the open skill format
 

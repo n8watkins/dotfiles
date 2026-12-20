@@ -86,7 +86,16 @@ echo "not json" > "$AGENT_TABS_CLAUDE_DIR/sessions/broken.json"
 printf '{"type":"x"}\n{"cwd":"%s","type":"user"}\n' "$work/proj a" > "$AGENT_TABS_CLAUDE_DIR/projects/-a/big.jsonl"
 
 python3 -I "$here/agent-tabs" save > "$work/out"
-snap="$(ls "$AGENT_TABS_STATE_DIR"/*.json)"
+snap="$(ls "$AGENT_TABS_STATE_DIR"/*.json 2>/dev/null || true)"
+if [ -z "$snap" ]; then
+  # Nothing else can be checked without a snapshot: show what the tool saw.
+  echo "FAIL save wrote no snapshot"
+  cat "$work/out"
+  t display-message -p 'server #{start_time}-#{pid}' || true
+  t list-panes -a -F '#{session_name} #{pane_id} #{pane_pid} #{pane_dead}' || true
+  head -n 5 "$AGENT_TABS_CLAUDE_DIR"/sessions/*.json || true
+  exit 1
+fi
 check "save writes one snapshot and says so" '[ "$(ls "$AGENT_TABS_STATE_DIR" | wc -l)" = 1 ] && grep -q "saved 2 tabs, 3 chats" "$work/out"'
 check "tabs carry the session, title and color" '[ "$(field "$snap" "[(t[\"session\"], t[\"title\"], t[\"color\"]) for t in d[\"tabs\"]]")" = "[('"'"'alpha'"'"', '"'"'alpha / one'"'"', '"'"'#2B5278'"'"'), ('"'"'beta'"'"', '"'"'beta'"'"', '"'"''"'"')]" ]'
 check "panes are saved left to right" '[ "$(field "$snap" "[p[\"chat\"] for t in d[\"tabs\"] for p in t[\"panes\"]]")" = "['"'"'one'"'"', '"'"'big'"'"', '"'"'three'"'"']" ]'

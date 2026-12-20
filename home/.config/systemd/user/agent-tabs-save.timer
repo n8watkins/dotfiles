@@ -1,0 +1,10 @@
+# Every five minutes: a restart loses at most the tabs opened in the last five.
+[Unit]
+Description=Save the open Claude chats and their tmux tabs, every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

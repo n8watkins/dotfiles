@@ -1,0 +1,8 @@
+# Records which Claude chat runs in which tmux pane (bin/agent-tabs), so the tabs can be
+# reopened after a restart. Started by agent-tabs-save.timer.
+[Unit]
+Description=Save the open Claude chats and their tmux tabs
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/agent-tabs save --quiet

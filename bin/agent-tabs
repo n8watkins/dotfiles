@@ -1,0 +1,328 @@
+#!/usr/bin/env -S python3 -I
+"""agent-tabs: save and reopen the Claude chats that run in tmux.
+
+  agent-tabs save [--quiet]      record which chat runs in which tmux pane (a timer does this)
+  agent-tabs list [SNAPSHOT]     show what `open` would bring back
+  agent-tabs open [SNAPSHOT]     rebuild the tmux sessions, resume the chats, open a terminal tab for each
+  agent-tabs snapshots           list the saved snapshots, newest first
+
+A tab is one tmux session. Its title and color are the tmux session options
+@tab_title and @tab_color (`tmux set-option -t <session> @tab_title "name"`).
+
+Snapshots are kept per tmux server, so a save made after a restart (when only one
+or two chats are open again) never replaces the full list from before it. `open`
+takes the newest snapshot of an earlier tmux server, and falls back to the current
+one when that is all there is (tabs closed, chats still running).
+
+`open` is safe to repeat: a chat that is already running is never started twice,
+and a session that already has a terminal attached gets no second tab.
+"""
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOME", "/"))
+CLAUDE_DIR = Path(os.environ.get("AGENT_TABS_CLAUDE_DIR", HOME / ".claude"))
+STATE_DIR = Path(os.environ.get("AGENT_TABS_STATE_DIR", HOME / ".local/state/agent-tabs"))
+SOCKET = os.environ.get("AGENT_TABS_TMUX_SOCKET")
+KEEP = 10
+SEP = "|||"
+SUMMARY_PROMPT = re.compile(r"^\s*❯\s*1\. Resume from summary", re.M)
+INPUT_BOX = re.compile(r"^❯(\s|$)", re.M)
+
+
+def tmux(*args, check=True):
+    """Run tmux and return its output, or None when it fails and check is off."""
+    cmd = ["tmux"] + (["-L", SOCKET] if SOCKET else []) + list(args)
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if done.returncode:
+        if check:
+            sys.exit(f"agent-tabs: tmux {' '.join(args)}: {done.stderr.strip()}")
+        return None
+    return done.stdout
+
+
+def server_id():
+    """A name for the running tmux server, or None when there is none."""
+    out = tmux("display-message", "-p", "#{start_time}-#{pid}", check=False)
+    return out.strip() if out and out.strip() else None
+
+
+def proc_stat(pid):
+    """(parent pid, start time) of a process, or None when it is gone."""
+    try:
+        rest = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return None
+    return int(rest[1]), rest[19]
+
+
+def running_chats():
+    """Every live Claude session on this machine: {pid: record from ~/.claude/sessions}."""
+    chats = {}
+    for path in sorted((CLAUDE_DIR / "sessions").glob("*.json")):
+        try:
+            record = json.loads(path.read_text())
+            pid = int(record["pid"])
+            record["sessionId"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        stat = proc_stat(pid)
+        if stat is None:
+            continue
+        # A pid reused after a restart has another start time.
+        if record.get("procStart") and str(record["procStart"]) != stat[1]:
+            continue
+        chats[pid] = record
+    return chats
+
+
+def pane_of(pid, pane_pids):
+    """The tmux pane a process runs in: walk up its parents to a pane's own process."""
+    for _ in range(64):
+        if pid in pane_pids:
+            return pane_pids[pid]
+        stat = proc_stat(pid)
+        if stat is None or stat[0] <= 1:
+            return None
+        pid = stat[0]
+    return None
+
+
+def start_dir(chat_id, fallback):
+    """The folder a chat was started in; `claude --resume` only finds it from there."""
+    for transcript in (CLAUDE_DIR / "projects").glob(f"*/{chat_id}.jsonl"):
+        try:
+            with transcript.open(encoding="utf-8", errors="replace") as lines:
+                for _, line in zip(range(200), lines):
+                    found = re.search(r'"cwd":("(?:[^"\\]|\\.)*")', line)
+                    if found:
+                        return json.loads(found.group(1))
+        except OSError:
+            pass
+    return fallback
+
+
+def live_tabs():
+    """The tabs to save: every tmux session with at least one chat, panes in order."""
+    fmt = SEP.join(["#{session_name}", "#{window_index}", "#{pane_index}", "#{pane_id}",
+                    "#{pane_pid}", "#{@tab_title}", "#{@tab_color}"])
+    out = tmux("list-panes", "-a", "-F", fmt, check=False)
+    if not out:
+        return []
+    panes, pane_pids = {}, {}
+    for line in out.splitlines():
+        parts = line.split(SEP)
+        if len(parts) != 7:
+            continue
+        session, window, index, pane_id, pane_pid, title, color = parts
+        panes[pane_id] = {"session": session, "order": (int(window), int(index)),
+                          "title": title, "color": color}
+        pane_pids[int(pane_pid)] = pane_id
+    tabs = {}
+    for pid, record in running_chats().items():
+        pane_id = pane_of(pid, pane_pids)
+        if pane_id is None:
+            continue
+        pane = panes[pane_id]
+        tab = tabs.setdefault(pane["session"], {"session": pane["session"],
+                                                "title": pane["title"] or pane["session"],
+                                                "color": pane["color"], "panes": []})
+        chat_id = record["sessionId"]
+        tab["panes"].append({"order": pane["order"], "chat": chat_id,
+                             "dir": start_dir(chat_id, record.get("cwd") or str(HOME)),
+                             "name": record.get("name") or ""})
+    for tab in tabs.values():
+        tab["panes"].sort(key=lambda pane: pane["order"])
+        for pane in tab["panes"]:
+            del pane["order"]
+    return sorted(tabs.values(), key=lambda tab: tab["session"])
+
+
+def snapshots():
+    """Saved snapshots, newest first: [(path, contents)]."""
+    found = []
+    for path in STATE_DIR.glob("*.json"):
+        try:
+            found.append((path.stat().st_mtime, path, json.loads(path.read_text())))
+        except (OSError, ValueError):
+            continue
+    found.sort(key=lambda item: item[0], reverse=True)
+    return [(path, data) for _, path, data in found]
+
+
+def cmd_save(args):
+    server = server_id()
+    tabs = live_tabs() if server else []
+    if not tabs:
+        # Nothing running is never saved: an empty list would hide the last good one.
+        if not args.quiet:
+            print("agent-tabs: no chats running in tmux, nothing saved")
+        return 0
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    target = STATE_DIR / f"{server}.json"
+    data = {"server": server, "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "tabs": tabs}
+    scratch = target.with_suffix(".tmp")
+    scratch.write_text(json.dumps(data, indent=2) + "\n")
+    scratch.replace(target)
+    for path, _ in snapshots()[KEEP:]:
+        path.unlink(missing_ok=True)
+    if not args.quiet:
+        chats = sum(len(tab["panes"]) for tab in tabs)
+        print(f"agent-tabs: saved {len(tabs)} tabs, {chats} chats to {target}")
+    return 0
+
+
+def pick(name):
+    """The snapshot to open: the one named, else the newest from an earlier tmux server."""
+    if name:
+        path = Path(name) if "/" in name else STATE_DIR / name
+        try:
+            return path, json.loads(path.read_text())
+        except (OSError, ValueError) as err:
+            sys.exit(f"agent-tabs: cannot read {path}: {err}")
+    saved = snapshots()
+    if not saved:
+        sys.exit(f"agent-tabs: no snapshot in {STATE_DIR}; `agent-tabs save` writes one")
+    current = server_id()
+    for path, data in saved:
+        if data.get("server") != current:
+            return path, data
+    return saved[0]
+
+
+def describe(path, data, running):
+    print(f"snapshot {path.name}, saved {data.get('saved', '?')}")
+    for tab in data.get("tabs", []):
+        color = f"  {tab['color']}" if tab.get("color") else ""
+        print(f"  {tab['title']}  (tmux session {tab['session']}){color}")
+        for pane in tab["panes"]:
+            state = "running" if pane["chat"] in running else "to resume"
+            name = f"  {pane['name']}" if pane.get("name") else ""
+            print(f"    {state:9}  {pane['chat']}  {pane['dir']}{name}")
+
+
+def cmd_list(args):
+    path, data = pick(args.snapshot)
+    describe(path, data, {record["sessionId"] for record in running_chats().values()})
+    return 0
+
+
+def cmd_snapshots(_args):
+    current = server_id()
+    for path, data in snapshots():
+        tabs = data.get("tabs", [])
+        chats = sum(len(tab["panes"]) for tab in tabs)
+        mark = "  (this tmux server)" if data.get("server") == current else ""
+        print(f"{path.name}  saved {data.get('saved', '?')}  {len(tabs)} tabs, {chats} chats{mark}")
+    return 0
+
+
+def open_tab(tab):
+    """Open a Windows Terminal tab attached to the tab's tmux session."""
+    cmd = ["wt.exe", "-w", "0", "new-tab", "--title", tab["title"]]
+    if tab.get("color"):
+        cmd += ["--tabColor", tab["color"]]
+    # --suppressApplicationTitle keeps the tab name fixed instead of letting tmux rename it.
+    cmd += ["--suppressApplicationTitle", "wsl.exe"]
+    if os.environ.get("WSL_DISTRO_NAME"):
+        cmd += ["-d", os.environ["WSL_DISTRO_NAME"]]
+    cmd += ["--", "tmux"] + (["-L", SOCKET] if SOCKET else []) + ["attach", "-t", f"={tab['session']}"]
+    # Started from a Windows folder, so wt.exe does not complain about a Linux path.
+    cwd = "/mnt/c" if os.path.isdir("/mnt/c") else None
+    subprocess.run(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def answer_summary_prompts(panes, wait):
+    """A long chat asks "resume from summary or in full": take the summary, the owner's standing choice."""
+    waiting = dict(panes)
+    deadline = time.monotonic() + wait
+    while waiting and time.monotonic() < deadline:
+        for pane_id in list(waiting):
+            screen = tmux("capture-pane", "-p", "-t", pane_id, check=False)
+            if screen is None:
+                del waiting[pane_id]
+            elif SUMMARY_PROMPT.search(screen):
+                tmux("send-keys", "-t", pane_id, "Enter", check=False)
+                print(f"  resumed from a summary: {waiting.pop(pane_id)}")
+            elif INPUT_BOX.search(screen):
+                del waiting[pane_id]
+        if waiting:
+            time.sleep(1)
+    for label in waiting.values():
+        print(f"  still loading after {wait}s, check it for a summary question: {label}")
+
+
+def cmd_open(args):
+    path, data = pick(args.snapshot)
+    running = {record["sessionId"] for record in running_chats().values()}
+    describe(path, data, running)
+    started = {}
+    for tab in data.get("tabs", []):
+        session = tab["session"]
+        todo = [pane for pane in tab["panes"] if pane["chat"] not in running]
+        exists = tmux("has-session", "-t", f"={session}", check=False) is not None
+        if not exists and not todo:
+            continue
+        for pane in todo:
+            folder = pane["dir"] if os.path.isdir(pane["dir"]) else str(HOME)
+            if not exists:
+                made = tmux("new-session", "-d", "-s", session, "-c", folder, "-P", "-F", "#{pane_id}")
+                exists = True
+            else:
+                made = tmux("split-window", "-h", "-d", "-t", f"={session}:", "-c", folder,
+                            "-P", "-F", "#{pane_id}")
+                tmux("select-layout", "-t", f"={session}:", "even-horizontal", check=False)
+            pane_id = made.strip()
+            # Typed into the pane's shell, so the pane stays a normal shell if the chat exits.
+            line = f"cd {shlex.quote(pane['dir'])} && claude --resume {shlex.quote(pane['chat'])}"
+            tmux("send-keys", "-t", pane_id, "-l", line)
+            tmux("send-keys", "-t", pane_id, "Enter")
+            started[pane_id] = f"{tab['title']}: {pane.get('name') or pane['chat']}"
+        tmux("set-option", "-t", f"={session}:", "@tab_title", tab["title"], check=False)
+        if tab.get("color"):
+            tmux("set-option", "-t", f"={session}:", "@tab_color", tab["color"], check=False)
+        attached = (tmux("display-message", "-p", "-t", f"={session}:", "#{session_attached}",
+                         check=False) or "0").strip()
+        if not args.no_tabs and attached == "0":
+            if shutil.which("wt.exe"):
+                open_tab(tab)
+            else:
+                print(f"  no wt.exe here: attach with `tmux attach -t {session}`")
+    print(f"started {len(started)} chats")
+    if started and not args.no_summary and args.wait > 0:
+        answer_summary_prompts(started, args.wait)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="agent-tabs", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    save = sub.add_parser("save", help="record which chat runs in which tmux pane")
+    save.add_argument("--quiet", action="store_true", help="print nothing (for the timer)")
+    save.set_defaults(run=cmd_save)
+    show = sub.add_parser("list", help="show what open would bring back")
+    show.add_argument("snapshot", nargs="?")
+    show.set_defaults(run=cmd_list)
+    opener = sub.add_parser("open", help="rebuild the tmux sessions and resume the chats")
+    opener.add_argument("snapshot", nargs="?")
+    opener.add_argument("--no-tabs", action="store_true", help="build tmux only, open no terminal tabs")
+    opener.add_argument("--no-summary", action="store_true",
+                        help="leave the summary-or-full question for the owner")
+    opener.add_argument("--wait", type=int, default=240,
+                        help="seconds to watch new chats for the summary question (default 240)")
+    opener.set_defaults(run=cmd_open)
+    sub.add_parser("snapshots", help="list the saved snapshots").set_defaults(run=cmd_snapshots)
+    args = parser.parse_args()
+    return args.run(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

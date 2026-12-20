@@ -73,19 +73,28 @@ done
 
 # The daily purge of the agent trash: a user timer, so old days go even when nothing is trashed.
 # Only switched on for the real home; a --target-home install just gets the files.
-link home/.config/systemd/user/agent-trash-purge.service "$target_home/.config/systemd/user/agent-trash-purge.service"
-link home/.config/systemd/user/agent-trash-purge.timer "$target_home/.config/systemd/user/agent-trash-purge.timer"
+# The save of the open Claude chats (bin/agent-tabs): every five minutes, so the tabs can be
+# reopened after a restart.
+timers="agent-trash-purge agent-tabs-save"
+for t in $timers; do
+  link "home/.config/systemd/user/$t.service" "$target_home/.config/systemd/user/$t.service"
+  link "home/.config/systemd/user/$t.timer" "$target_home/.config/systemd/user/$t.timer"
+done
 if [ "$target_home" != "$HOME" ]; then
   :
 elif command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user daemon-reload
-  if ! systemctl --user is-enabled --quiet agent-trash-purge.timer 2>/dev/null \
-    || ! systemctl --user is-active --quiet agent-trash-purge.timer 2>/dev/null; then
-    systemctl --user enable --now agent-trash-purge.timer
-    echo "enabled agent-trash-purge.timer"
-  fi
+  for t in $timers; do
+    if ! systemctl --user is-enabled --quiet "$t.timer" 2>/dev/null \
+      || ! systemctl --user is-active --quiet "$t.timer" 2>/dev/null; then
+      systemctl --user enable --now "$t.timer"
+      echo "enabled $t.timer"
+    fi
+  done
 else
-  echo "agent-trash-purge.timer not switched on (no user systemd here): run 'systemctl --user enable --now agent-trash-purge.timer' where there is one"
+  for t in $timers; do
+    echo "$t.timer not switched on (no user systemd here): run 'systemctl --user enable --now $t.timer' where there is one"
+  done
 fi
 
 # Codex writes other settings and hook trust to this file.

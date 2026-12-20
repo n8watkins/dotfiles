@@ -46,6 +46,10 @@ jobs:
         run: bash bin/trash.test.sh
       - name: GPU job wrapper
         run: bash bin/gpu-run.test.sh
+      - name: Chat tabs tool
+        run: |
+          command -v tmux || { sudo apt-get update -q && sudo apt-get install -y -q tmux; }
+          bash bin/agent-tabs.test.sh
       - name: AGENTS.md / CLAUDE.md normalizer
         run: bash home/.config/agent-hooks/normalize-agents-md.test.sh
       - name: Permission sound hook

@@ -35,9 +35,11 @@ mkdir -p "$work/bin" "$work/proj a" "$work/projb" "$work/moved" "$AGENT_TABS_CLA
 : > "$FAKE_LOG"
 
 # register <pid> <chat id> <folder>: what Claude Code writes for a running session.
+# The start time is read after the name in brackets, which may hold spaces ("tmux: server",
+# a pane's process just before it becomes its command).
 register() {
   printf '{"pid": %s, "sessionId": "%s", "cwd": "%s", "procStart": "%s", "name": "chat %s"}\n' \
-    "$1" "$2" "$3" "$(awk '{print $22}' "/proc/$1/stat")" "$2" > "$AGENT_TABS_CLAUDE_DIR/sessions/$1.json"
+    "$1" "$2" "$3" "$(sed 's/.*) //' "/proc/$1/stat" | awk '{print $20}')" "$2" > "$AGENT_TABS_CLAUDE_DIR/sessions/$1.json"
 }
 export -f register
 

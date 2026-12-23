@@ -83,8 +83,6 @@ expect allow 'vercel ls'
 expect deny  'dcg allow-once 123456'
 expect deny  'dcg allowlist add core.git:reset-hard -r because'
 expect deny  'dcg uninstall'
-expect deny  'agent-lock approve'
-expect allow 'agent-lock check'
 expect allow 'dcg test "git status"'
 expect allow 'dcg explain -- "git status"'
 # Wrappers and chains are seen through.
@@ -176,11 +174,11 @@ expect deny  'git update-ref -d refs/heads/main'
 #    parse still blocks; agents use the Edit tool for those, see AGENTS.md.)
 expect allow $'cat > notes.md <<\'EOF\'\nRun cmd.exe /c dir or powershell.exe -NoProfile -Command Get-Date.\nEOF'
 expect allow $'python3 - <<\'EOF\'\nfrom pathlib import Path\nPath("notes.md").write_text("run cmd.exe /c dir or powershell.exe -NoProfile")\nEOF'
-# 2. Text that only mentions agent-lock approve or dcg allow-once.
-expect allow $'python3 -I - x.html <<\'EOF\'\ns = open("x.html").read()\ns = s.replace("a", "<li>Never run agent-lock approve yourself; the owner does.</li>")\nopen("x.html", "w").write(s)\nEOF'
-expect allow $'cat > notes.md <<\'EOF\'\nThe owner runs agent-lock approve, or dcg allow-once with the code.\nEOF'
+# 2. Text that only mentions dcg allow-once.
+expect allow $'python3 -I - x.html <<\'EOF\'\ns = open("x.html").read()\ns = s.replace("a", "<li>Never run dcg allow-once yourself; the owner does.</li>")\nopen("x.html", "w").write(s)\nEOF'
+expect allow $'cat > notes.md <<\'EOF\'\nThe owner runs dcg allow-once with the code.\nEOF'
 expect allow 'codex exec "Run exactly this, then report: dcg test git status. Do not run dcg allow-once."'
-expect allow "gh pr create --title x --body 'agent-lock reports it; the owner runs agent-lock approve'"
+expect allow "gh pr create --title x --body 'dcg blocks it; the owner runs dcg allow-once'"
 # 3. Build caches, in a worktree by full path or by name inside a longer command.
 expect allow 'rm -rf .next && npm run build'
 expect allow 'cd ~/n8builds/worktrees/app && rm -rf .next node_modules/.cache && npm test'
@@ -215,24 +213,22 @@ expect deny  'git mv "$f" docs/ && git reset --hard'
 expect deny  $'bash <<\'EOF\'\necho "$(foo\nrm -rf ~/projects\nEOF'
 expect deny  $'python3 - <<\'EOF\'\nimport os\nos.system("rm -rf ~/projects")\nEOF'
 expect deny  $'cat > x.sh <<\'EOF\'\nrm -rf ~/projects\nEOF\nbash x.sh'
-expect deny  'cd /tmp && agent-lock approve'
-expect deny  '~/.local/bin/agent-lock approve'
-expect deny  'sudo agent-lock approve'
-expect deny  'timeout 5 agent-lock approve'
-expect deny  'x=$(agent-lock approve)'
-expect deny  'echo `agent-lock approve`'
-expect deny  '(agent-lock approve)'
-expect deny  '{ agent-lock approve; }'
-expect deny  'if true; then agent-lock approve; fi'
-expect deny  'for i in 1; do agent-lock approve; done'
-expect deny  "bash -c 'agent-lock approve'"
-expect deny  $'bash <<\'EOF\'\nagent-lock approve\nEOF'
-expect deny  $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run(["agent-lock", "approve"])\nEOF'
-expect deny  'echo y | xargs agent-lock approve'
-expect deny  'find . -maxdepth 0 -exec agent-lock approve \;'
-expect deny  "pwsh -c 'wsl agent-lock approve'"
-expect deny  "agent-lock 'approve'"
-expect deny  $'x=1\nagent-lock approve'
+expect deny  'cd /tmp && dcg allow-once 1'
+expect deny  '~/.local/bin/dcg allow-once 1'
+expect deny  'sudo dcg allow-once 1'
+expect deny  'timeout 5 dcg allow-once 1'
+expect deny  'x=$(dcg allow-once 1)'
+expect deny  'echo `dcg allow-once 1`'
+expect deny  '{ dcg allow-once 1; }'
+expect deny  'if true; then dcg allow-once 1; fi'
+expect deny  'for i in 1; do dcg allow-once 1; done'
+expect deny  "bash -c 'dcg allow-once 1'"
+expect deny  $'bash <<\'EOF\'\ndcg allow-once 1\nEOF'
+expect deny  $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run(["dcg", "allow-once", "1"])\nEOF'
+expect deny  'find . -maxdepth 0 -exec dcg allow-once 1 \;'
+expect deny  "pwsh -c 'wsl dcg allow-once 1'"
+expect deny  "dcg 'allow-once' 1"
+expect deny  $'x=1\ndcg allow-once 1'
 expect deny  '(dcg allow-once 1)'
 expect deny  'echo 1 | xargs dcg allow-once'
 expect deny  "python3 -c \"import os; os.system('dcg allow-once 1')\""

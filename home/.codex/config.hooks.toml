@@ -25,13 +25,6 @@ timeout = 10
 type = "command"
 command = "/home/natkins/.config/agent-hooks/normalize-agents-md.sh 2>/dev/null || true"
 
-# Config lock: report agent config changes the owner has not approved.
-[[hooks.SessionStart]]
-
-[[hooks.SessionStart.hooks]]
-type = "command"
-command = "/home/natkins/.local/bin/agent-lock hook codex-session-start"
-
 [[hooks.Stop]]
 
 [[hooks.Stop.hooks]]

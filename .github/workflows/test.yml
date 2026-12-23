@@ -1,6 +1,6 @@
 # Runs the guard tests: the git confirmation hook and settings rules, the
 # Cloudflare delete hook, the dcg
-# rule pack, the config lock, the GPU job wrapper and the Codex command rules.
+# rule pack, the GPU job wrapper and the Codex command rules.
 name: Tests
 
 on:
@@ -40,8 +40,6 @@ jobs:
         run: python3 -I scripts/install-codex-hooks.test.py
       - name: dcg rule pack
         run: bash home/.config/dcg/packs/n8.test.sh
-      - name: Config lock
-        run: bash bin/agent-lock.test.sh
       - name: Trash tool
         run: bash bin/trash.test.sh
       - name: GPU job wrapper

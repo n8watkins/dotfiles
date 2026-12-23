@@ -35,8 +35,11 @@ command = "/home/natkins/.config/agent-hooks/commit-reminder.sh 2>/dev/null || t
 )
 
 # Keep old managed versions here when changing the template. A locally edited
-# block needs the owner's review before it can be replaced.
-LEGACY_MANAGED = """
+# block needs the owner's review before it can be replaced. Both versions below
+# ran agent-lock, removed 2026-12-23: they are here so an install takes that
+# hook out of an older config, never to put it back.
+LEGACY_MANAGED = (
+    """
 [[hooks.PreToolUse]]
 matcher = "Bash"
 
@@ -49,7 +52,46 @@ command = "/home/natkins/.local/bin/dcg"
 [[hooks.SessionStart.hooks]]
 type = "command"
 command = "/home/natkins/.local/bin/agent-lock hook codex-session-start"
-"""
+""",
+    r"""
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/home/natkins/.local/bin/dcg || { printf '%s\\n' 'Codex could not run dcg successfully. Report this block to the owner.' >&2; exit 2; }"
+
+[[hooks.PreToolUse]]
+matcher = "^(Bash|mcp__.*cloudflare[-_]api__execute)$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/usr/bin/python3 -I /home/natkins/.config/agent-hooks/codex-pre-tool-use.py || { printf '%s\\n' 'Codex could not run its PreToolUse guard. Report this block to the owner.' >&2; exit 2; }"
+timeout = 10
+
+[[hooks.SessionStart]]
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "/home/natkins/.config/agent-hooks/normalize-agents-md.sh 2>/dev/null || true"
+
+[[hooks.SessionStart]]
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "/home/natkins/.local/bin/agent-lock hook codex-session-start"
+
+[[hooks.Stop]]
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = "/home/natkins/.config/agent-hooks/normalize-agents-md.sh 2>/dev/null || true"
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = "/home/natkins/.config/agent-hooks/commit-reminder.sh 2>/dev/null || true"
+""",
+)
 
 COMMAND = re.compile(r'^command = "(?:/usr/bin/python3 -I )?/home/natkins/([^" ]+).*"$', re.M)
 
@@ -137,7 +179,9 @@ def updated_config(text, template, home):
     desired = commands_for_home(template, home)
     desired_hooks = tomllib.loads(desired)["hooks"]
     legacy_blocks = {
-        commands_for_home(LEGACY_MANAGED, path) for path in (home, ORIGINAL_HOME)
+        commands_for_home(version, path)
+        for version in LEGACY_MANAGED
+        for path in (home, ORIGINAL_HOME)
     }
     parsed_legacy_blocks = [tomllib.loads(content) for content in legacy_blocks]
     if block is not None and tomllib.loads(block) not in [
@@ -156,7 +200,7 @@ def updated_config(text, template, home):
             variants[event].extend(groups)
     tool_paths = {
         str(path / match.group(1))
-        for source in (template, LEGACY_MANAGED, *LEGACY_LIFECYCLE)
+        for source in (template, *LEGACY_MANAGED, *LEGACY_LIFECYCLE)
         for match in COMMAND.finditer(source)
         for path in (home, ORIGINAL_HOME)
     }

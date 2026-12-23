@@ -45,7 +45,7 @@
   - Before handing the owner a command to type, check that he has to: dry-run the plain form (`printf '%s' '<command>' | dcg test --stdin`, which runs nothing), and remember that an `ask` rule only prompts him when you run the command yourself.
   - Shell habits the guard blocks, and what to do instead:
     - Scripts: write them with Write to a scratchpad file and run `python3 -I <file>`; never pipe a heredoc into an interpreter or shell.
-    - Paths: write scratch paths out in full; never build one in a shell variable and redirect into it.
+    - Shell variables: run no program, path, redirect or loop through one, because they cause permission prompts the owner does not want. Write paths out in full, or put the steps in a script file and run that.
     - Source edits: use Edit, never `sed -i` or `python3 -c`.
     - Waiting: a background run and its notification, or a monitor with an until-loop; never `sleep N` and then read output.
     - Restoring a file from git (`git checkout -- <file>`, `git restore`): ask the owner, or redo the change with Edit.

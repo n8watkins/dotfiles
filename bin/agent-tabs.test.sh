@@ -123,7 +123,7 @@ check "open resumes each chat in its own folder" 'grep -qx "start $work/proj a -
 check "open rebuilds the sessions with their panes" '[ "$(t list-panes -t alpha | wc -l)" = 2 ] && [ "$(t list-panes -t beta | wc -l)" = 1 ]'
 check "open puts the title and color back on the session" '[ "$(t show-options -t alpha -qv @tab_title)" = "alpha / one" ] && [ "$(t show-options -t alpha -qv @tab_color)" = "#2B5278" ]'
 check "open takes the summary for a long chat" 'grep -qx "summary big" "$FAKE_LOG" && grep -q "resumed from a summary: alpha / one: chat big" "$work/out"'
-check "open starts one terminal tab per session, titled and colored" '[ "$(grep -c "^tab" "$FAKE_LOG")" = 2 ] && grep -q "^tab -w 0 new-tab --title alpha / one --tabColor #2B5278 --suppressApplicationTitle wsl.exe -- tmux -L $sock attach -t =alpha$" "$FAKE_LOG" && grep -q "^tab -w 0 new-tab --title beta --suppressApplicationTitle wsl.exe -- tmux -L $sock attach -t =beta$" "$FAKE_LOG"'
+check "open starts one terminal tab per session, titled and colored" '[ "$(grep -c "^tab" "$FAKE_LOG")" = 2 ] && grep -q "^tab -w 0 new-tab --title alpha / one --tabColor #2B5278 --suppressApplicationTitle wsl.exe --exec tmux -L $sock attach -t =alpha$" "$FAKE_LOG" && grep -q "^tab -w 0 new-tab --title beta --suppressApplicationTitle wsl.exe --exec tmux -L $sock attach -t =beta$" "$FAKE_LOG"'
 
 : > "$FAKE_LOG"
 python3 -I "$here/agent-tabs" open --no-tabs --wait 0 > "$work/out" 2>&1

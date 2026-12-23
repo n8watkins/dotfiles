@@ -234,7 +234,8 @@ def open_tab(tab):
     cmd += ["--suppressApplicationTitle", "wsl.exe"]
     if os.environ.get("WSL_DISTRO_NAME"):
         cmd += ["-d", os.environ["WSL_DISTRO_NAME"]]
-    cmd += ["--", "tmux"] + (["-L", SOCKET] if SOCKET else []) + ["attach", "-t", f"={tab['session']}"]
+    # --exec, not --: with -- the command goes through zsh, which reads "=name" as a command lookup and fails.
+    cmd += ["--exec", "tmux"] + (["-L", SOCKET] if SOCKET else []) + ["attach", "-t", f"={tab['session']}"]
     # Started from a Windows folder, so wt.exe does not complain about a Linux path.
     cwd = "/mnt/c" if os.path.isdir("/mnt/c") else None
     subprocess.run(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)

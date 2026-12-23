@@ -52,7 +52,7 @@ Paste this block, or tell the agent to load this playbook and follow the section
 - Shell habits the guard blocks (most blocked calls are one of these):
   - Scripts go in a scratchpad file, written with Write and run with `python3 -I <file>` or `node <file>`; never a heredoc or `-c`/`-e` into an interpreter.
   - Never `sleep N` and then check; wait on the job's own notification, or a Monitor with an until-loop.
-  - Write every path out in full; no path built in a shell variable for a redirect, a loop or a delete.
+  - No shell variables in commands: no program, path, redirect or loop through one (they cause permission prompts the owner does not want). Write every path out in full, or put the steps in a script file and run that.
   - Code that needs a secret goes in a script file in the project (`pass-env run -- node scripts/x.mjs`); never pass a blocked secret command to the owner.
   - Delete an agent-scratch folder you made as a bare `rm -rf <full path>` call, nothing chained.
 - Never give the owner a local address; they review on a phone, through the live site or a hosted page.

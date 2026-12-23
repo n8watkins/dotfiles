@@ -10,7 +10,7 @@ How my coding agents (Claude Code and Codex) are set up: the rules every session
 | `skills/` | Playbooks: step-by-step procedures an agent loads only when the situation comes up. | `~/.agents/skills/`, linked into `~/.claude/skills/` and `~/.codex/skills/` |
 | `home/.claude/settings.json` | Claude Code settings: permission prompts, hooks, status line, and 30 days of session logs (`cleanupPeriodDays`, the default; longer holds cost gigabytes of subagent logs). The read-only [VibeLog](https://github.com/n8watkins/vibelog) `vibe today`, `vibe week` and `vibe standup` reports run without a prompt. The `autoMode` block tells auto mode's safety check what is mine, which routine work needs no question (commits, branch pushes, pull requests, merges in Personal-tier repositories once checks pass) and which repositories are Production tier, where a merge or deploy waits for my own message. | Copied to `~/.claude/settings.json` when that file is missing; after that `install.sh` only reports a difference, so a change here is brought across by hand |
 | `home/.claude/hooks/` | `confirm-destructive-git.sh`: asks before repo deletes, secret changes, permission changes, force pushes, and `pass-env`/`hushkey` `run`/`pipe` to anything but the known deploy and test tools (inline code, script paths and custom configs ask). It also asks before `--no-mask`, restic, the Hushkey backup files, unit and script, Windows Hello unlocks and helper runs, R2 bucket deletes and lock changes, releases (v* tags, `gh release`, publish, release scripts, API writes to releases, release asset uploads, and approving a waiting deployment through REST or GraphQL, also from a query file or stdin), and the Tauri updater signing keys in `~/.tauri` (only `pass-env set <entry> < ~/.tauri/<file>` as the whole command passes). Tests: `confirm-destructive-git.test.sh`, which also checks the settings.json permission rules. `confirm-cloudflare-delete.sh`: asks before the Cloudflare connector's `execute` tool runs code that deletes or cannot be undone (see below). Tests: `confirm-cloudflare-delete.test.sh`. | `~/.claude/hooks/` |
-| `bin/` | `trash` (move instead of delete), `agent-lock` (the config lock), `gpu-run` (measure and log jobs on the graphics card; see below) and `agent-tabs` (save and reopen the Claude chats running in tmux, one terminal tab per tmux session). | `~/.local/bin/` |
+| `bin/` | `trash` (move instead of delete), `gpu-run` (measure and log jobs on the graphics card; see below) and `agent-tabs` (save and reopen the Claude chats running in tmux, one terminal tab per tmux session). | `~/.local/bin/` |
 | `home/.config/systemd/user/` | `agent-trash-purge.timer` and its service: once a day they run `trash --purge`, so trash past its 3-day hold is deleted even in a week when no agent trashes anything. `agent-tabs-save.timer` and its service: every five minutes they run `agent-tabs save`, so the open chats can be reopened after a restart. `install.sh` switches both timers on. | `~/.config/systemd/user/` |
 | `home/.config/dcg/` | Destructive command guard settings, exceptions and the `n8` rule pack for my databases and hosts. | `~/.config/dcg/` |
 | `home/.codex/config.hooks.toml` | Codex registrations for dcg, the shared guard adapter, instruction normalization, the commit reminder and the startup config check. | A marked block inside `~/.codex/config.toml` |
@@ -106,7 +106,7 @@ It blocks rather than asks, also in bypass mode, and tells the agent to stop and
 | File | What it does |
 | --- | --- |
 | `home/.config/dcg/config.toml` | Turns on the packs for SQLite, PostgreSQL, Supabase, Cloudflare Workers, GitHub and GitHub Actions; every match blocks. Lets `rm -rf` of build caches (`.next`, `node_modules/.cache`, `dist`, `.turbo`, `coverage`, `playwright-report`, `test-results`) through, also inside a longer command: by full path inside `~/n8builds/worktrees/*` and `~/worktrees/*`, or by bare name. Lets `rm -rf` of a folder strictly inside the agent scratch folder on C: through inside a longer command as well. Gives dcg 5 seconds per command instead of 1, so a busy PC does not turn into refused commands; running out still blocks. |
-| `home/.config/dcg/packs/n8.yaml` | Rules dcg lacks for my stack: D1 `execute` with DROP, DELETE or TRUNCATE or a remote `--file`, D1 time-travel restore, `turso db shell` destructive SQL, `turso db/group destroy`, `drizzle-kit push/drop`, `prisma migrate reset`, `prisma db push --force-reset/--accept-data-loss`, Vercel removes, unpublishing a package, the GitHub release gate (`gh api graphql` with `approveDeployments`, `rejectDeployments` or an environment or ruleset mutation, a `gh api` write to `/releases`, `/releases/assets` or `/releases/tags`, and any `gh api` call to `uploads.github.com`), `agent-lock approve`, and `dcg allow-once`/`allowlist add` so an agent cannot lift a block itself. The last two match only where a command starts, so a heredoc or string that mentions them passes. |
+| `home/.config/dcg/packs/n8.yaml` | Rules dcg lacks for my stack: D1 `execute` with DROP, DELETE or TRUNCATE or a remote `--file`, D1 time-travel restore, `turso db shell` destructive SQL, `turso db/group destroy`, `drizzle-kit push/drop`, `prisma migrate reset`, `prisma db push --force-reset/--accept-data-loss`, Vercel removes, unpublishing a package, the GitHub release gate (`gh api graphql` with `approveDeployments`, `rejectDeployments` or an environment or ruleset mutation, a `gh api` write to `/releases`, `/releases/assets` or `/releases/tags`, and any `gh api` call to `uploads.github.com`), and `dcg allow-once`/`allowlist add` so an agent cannot lift a block itself. That last one matches only where a command starts, so a heredoc or string that mentions it passes. |
 | `home/.config/dcg/allowlist.toml` | Exceptions: `git branch -D`, `git stash drop` (one stash, found again with `git fsck`), `unlink` of a `node_modules` link inside an agent worktree, `mv -n` of a file out of the agent trash, `rm -rf` of build folders (`node_modules`, `dist`, `.next` and similar), a `git mv "$f" <folder>` loop, branch deletes through the API, cancelling a CI run, and the GitHub deletes that `confirm-destructive-git.sh` and the `ask` rules already confirm with me. |
 | `home/.config/dcg/packs/n8.test.sh` | Tests through the same hook payload Claude Code sends, in bypass mode. CI runs them. |
 
@@ -176,28 +176,6 @@ For Codex, `install.sh` adds the hook to `~/.codex/config.toml`; open Codex once
 A typical check takes 15 to 35 ms (dcg 0.16.0 on this machine); `git add` takes about 60 ms.
 Claude Code runs both PreToolUse hooks at the same time, so they do not add up.
 
-## Config lock
-
-`bin/agent-lock` notices when agent config changes without my OK.
-It covers what makes an agent run or trust something: Claude Code and Codex hooks, permissions, env, status line, MCP servers, plugins, skills, `CLAUDE.md`/`AGENTS.md`, Codex rules, the dcg config, and a repo's own `.claude/settings*.json`, `.mcp.json`, `.vscode/tasks.json` and `.codex/config.toml`.
-
-- At every session start (Claude Code and Codex), it compares them with the approved snapshot and shows me and the agent what changed.
-- A change that matches this repo's `main` branch came through a PR, so it is approved on its own, unless it is safety-critical (below).
-- Safety-critical config always waits for `! agent-lock approve`, even when it matches `main`, because agents can merge PRs here and could otherwise approve their own rule change.
-  It covers: the `hooks`, `permissions`, `autoMode`, `disableAllHooks`, `sandbox`, `env`, `statusLine`, `enabledPlugins` and `extraKnownMarketplaces` keys of `~/.claude/settings.json` (and `settings.local.json`), the hook scripts in `~/.claude/hooks/` and `~/.config/agent-hooks/`, the dcg config, allowlist and rule packs, `AGENTS.md`/`CLAUDE.md`, `~/.codex/rules/*`, the Codex hooks in `config.toml`, and `agent-lock` itself (`~/.local/bin/agent-lock`, which holds the list).
-  `agent-lock check` and the session-start message mark each one `(safety-critical)`, add `matches dotfiles main` when it came through a PR, and list them first.
-  Skills and the other settings keys keep the `main` auto-approval: skills change often, and approving each edit was more than I wanted.
-- The snapshot keeps the safety-critical list as last approved, and checks use it together with the script's own list: a changed list shows as `agent-lock:safety-list` with what was added or removed, and an entry taken out of the script still counts until the owner approves.
-- During a Claude Code session, the `ConfigChange` hook keeps an unapproved new hook, env var, plugin or skill from taking effect until the next session, where it is reported. Claude Code shows no message for that, so the next session start is where you hear about it. Permission changes go through, since I make those from the prompt.
-- The skills the Claude app ships and refreshes by itself (`~/.claude/skills/synced`) are the one exception to "reported until approved": a change there is accepted and written to `~/.local/state/agent-lock/synced.log`, because I cannot review a vendor update and was approving every one.
-  The cost is that a file an agent writes into that folder is accepted the same way.
-- After a change you meant to make outside a PR, approve the current state: `! agent-lock approve` (in a repo, this also approves that repo's agent config).
-- `agent-lock check` lists what is not approved yet.
-
-The snapshot in `~/.local/state/agent-lock/` holds fingerprints and names only, never env values or MCP settings.
-dcg blocks agents from running `agent-lock approve`; an agent that edits the snapshot file directly is not stopped, and a merged rewrite of `agent-lock` that hides its own change would only be caught in PR review, so this is a tripwire, not a lock.
-Tests: `bin/agent-lock.test.sh`.
-
 ## GPU jobs
 
 `bin/gpu-run` runs a command as a graphics-card job on a Windows PC with WSL and records what happened, so tuning the card's use rests on numbers instead of guesses.
@@ -263,7 +241,6 @@ It migrates the known earlier Codex lifecycle registrations into the managed blo
 Customized hook groups, ambiguous markers or relocation of a custom hook with saved positional state stop the migration with an error; inspect that configuration before trying again.
 It never grants hook trust.
 After installation, review all hooks in Codex's `/hooks` menu, including the dcg, guard adapter and startup config check, then restart the session.
-Review any safety-critical changes reported by `agent-lock` in the owner's terminal before approving them.
 Do not run the installer from an unmerged worktree against the live home: installed symlinks would then follow that branch.
 
 The full installer can be checked in a disposable directory with `install.sh --target-home /absolute/fixture/path`.

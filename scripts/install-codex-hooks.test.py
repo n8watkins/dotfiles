@@ -98,11 +98,12 @@ class InstallCodexHooksTest(unittest.TestCase):
 
     def assert_hook_groups(self):
         hooks = tomllib.loads(self.config.read_text())["hooks"]
-        self.assertEqual(len(hooks["SessionStart"]), 2)
+        self.assertNotIn("agent-lock", self.config.read_text())
+        self.assertEqual(len(hooks["SessionStart"]), 1)
         self.assertEqual(len(hooks["Stop"]), 1)
         self.assertEqual(len(hooks["Stop"][0]["hooks"]), 2)
         for event, indices, names in (
-            ("SessionStart", [(0, 0), (1, 0)], ["normalize-agents-md.sh", "agent-lock"]),
+            ("SessionStart", [(0, 0)], ["normalize-agents-md.sh"]),
             ("Stop", [(0, 0), (0, 1)], ["normalize-agents-md.sh", "commit-reminder.sh"]),
             ("PreToolUse", [(0, 0), (1, 0)], ["dcg", "codex-pre-tool-use.py"]),
         ):
@@ -160,6 +161,22 @@ class InstallCodexHooksTest(unittest.TestCase):
         self.assertIn(TRUST, data)
         self.assertEqual(data.count(BEGIN), 1)
         self.assertEqual(data.count(END), 1)
+        self.assert_second_install_is_identical()
+
+    def test_takes_the_retired_agent_lock_hook_out_of_the_last_block(self):
+        """agent-lock was removed on 2026-12-23; an install must not leave or restore it."""
+        retired = START.replace(
+            ".config/agent-hooks/normalize-agents-md.sh 2>/dev/null || true",
+            ".local/bin/agent-lock hook codex-session-start",
+        )
+        previous = TEMPLATE.read_text().replace("[[hooks.Stop]]", retired + "[[hooks.Stop]]")
+        self.assertIn("agent-lock", previous)
+        self.seed(OWNER_SETTINGS + TRUST + f"{BEGIN}\n{previous}{END}\n" + CUSTOM_HOOK)
+        self.run_install()
+        self.assert_hook_groups()
+        data = self.config.read_text()
+        self.assertTrue(data.startswith(OWNER_SETTINGS + TRUST))
+        self.assertTrue(data.endswith(CUSTOM_HOOK))
         self.assert_second_install_is_identical()
 
     def test_migrates_crlf_config_without_a_managed_block(self):

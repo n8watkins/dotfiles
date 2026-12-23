@@ -39,7 +39,7 @@
     Send output to a literal path in the scratchpad, not a redirect to a path built from a variable.
     Read a file with the Read tool and search with the Grep tool, not a shell command.
     Put long PR or commit text in a file written with Write and pass it with `--body-file` or `-F`.
-  - Never use a different method to get an effect that was blocked, and never run `agent-lock approve` or `dcg allow-once`.
+  - Never use a different method to get an effect that was blocked, and never run `dcg allow-once`.
     When unsure which kind a block is, treat it as a real block.
     In auto mode a classifier block is a real block: report it, do not rephrase the command.
   - Before handing the owner a command to type, check that he has to: dry-run the plain form (`printf '%s' '<command>' | dcg test --stdin`, which runs nothing), and remember that an `ask` rule only prompts him when you run the command yourself.
